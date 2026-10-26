@@ -1,0 +1,17 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Mac OS
+.DS_Store
+
+# Dataset (صور التدريب والتحقق - متوفرة في رابط roboflow بملف data.yaml)
+train/
+valid/
+test/
+
+# Single tests output
+runs/detect/single_tests/
+
+
