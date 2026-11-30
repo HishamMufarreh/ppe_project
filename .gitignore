@@ -6,12 +6,20 @@ __pycache__/
 # Mac OS
 .DS_Store
 
-# Dataset (صور التدريب والتحقق - متوفرة في رابط roboflow بملف data.yaml)
+# Dataset (download from the Roboflow link in data.yaml, then run resplit_dataset.py)
 train/
 valid/
 test/
+dataset_v2/
+*.cache
 
-# Single tests output
+# Generated outputs
+runs/detect/predict/
 runs/detect/single_tests/
+runs/detect/*_test/
+runs/gearscan/
+runs/detect/*/weights/last.pt
+train_v2.log
 
-
+# Pretrained weights (Ultralytics downloads yolov8n.pt automatically)
+yolov8n.pt

@@ -1,0 +1,7 @@
+path: /Users/hesham/Desktop/ppe_project/dataset_v2
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 5
+names: ['boots', 'gloves', 'helmet', 'human', 'vest']
