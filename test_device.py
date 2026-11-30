@@ -1,7 +1,8 @@
+"""Check that PyTorch can use the Apple Silicon GPU (MPS) for training."""
 import torch
 
-print(f"إصدار PyTorch: {torch.__version__}")
+print(f'PyTorch version: {torch.__version__}')
 if torch.backends.mps.is_available():
-    print("جاهز: معالج الرسوميات Apple Silicon MPS مدعوم وسيعمل في التدريب.")
+    print('Ready: Apple Silicon MPS is available and will be used for training.')
 else:
-    print("تنبيه: MPS غير متوفر، سيتم استخدام المعالج المركزي CPU.")
+    print('Warning: MPS is not available - training will fall back to the CPU.')

@@ -1,3 +1,7 @@
+# ORIGINAL Roboflow split - kept for reference only.
+# It has train/valid/test leakage (copies of the same photo in several splits).
+# Use data_v2.yaml (built by resplit_dataset.py) for training and evaluation.
+
 train: train/images
 val: valid/images
 test: test/images

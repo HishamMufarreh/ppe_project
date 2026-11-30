@@ -108,3 +108,9 @@ inflated by train/validation duplicates (see *Leakage fix* above).
 | `verify_dataset.py` | label and leakage checks |
 | `predict.py` | raw detections on a folder |
 | `test_device.py` | checks that Apple Silicon MPS is available |
+| `data_v2.yaml` | dataset config for the leak-free split (used by every script) |
+| `data_original.yaml` | original Roboflow split, kept for reference only (it has leakage) |
+| `docs/dataset/` | Roboflow dataset notes and license (CC BY 4.0) |
+| `runs/detect/gearscan_v2/` | final training run: curves, validation plots, `best.pt`, `evaluation.txt` |
+| `runs/detect/gearscan_v2_test/` | confusion matrix and PR curves on the held-out test set |
+| `runs/detect/ppe_first_run-2/` | first run on the original (leaky) split, kept for comparison |
