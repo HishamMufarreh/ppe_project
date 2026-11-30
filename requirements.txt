@@ -1,4 +1,6 @@
-# Python 3.9
+# Python 3.9+
+# CPU-only PyTorch wheels (keeps the Streamlit Cloud install small; macOS uses the normal build)
+--extra-index-url https://download.pytorch.org/whl/cpu
 ultralytics==8.4.189
 torch==2.8.0
 torchvision==0.23.0
