@@ -62,7 +62,23 @@ python resplit_dataset.py      # -> dataset_v2/ + data_v2.yaml
 python verify_dataset.py       # leakage + label check
 ```
 
-## Usage
+## Web interface
+
+```bash
+venv/bin/streamlit run app.py        # opens http://localhost:8501
+```
+
+The user uploads a worker photo, or takes a camera snapshot. The page then shows:
+
+- the gate decision: **ACCESS GRANTED** (turnstile unlocked) or **ACCESS DENIED** (gate stays locked)
+- the annotated image, with the worker box and every detected item
+- a PPE checklist: each required item is *worn correctly*, *misplaced* or *missing*
+- the reasons for a denial, the processing time and a table of all detections
+- an access log of every check in the session, which can be downloaded as CSV
+
+The sidebar sets which PPE items are required and the confidence threshold.
+
+## Command-line usage
 
 ```bash
 python train.py                                    # YOLOv8n, 50 epochs, MPS -> runs/detect/gearscan_v2
@@ -101,6 +117,7 @@ inflated by train/validation duplicates (see *Leakage fix* above).
 
 | File | Purpose |
 |---|---|
+| `app.py` | Streamlit web interface (upload or camera, then decision) |
 | `gearscan.py` | gate pipeline: detection, spatial rules, relay, annotated output and log |
 | `train.py` | fine-tunes COCO-pretrained YOLOv8n |
 | `evaluate.py` | test metrics, decision accuracy against ground truth, CPU/MPS latency |
