@@ -107,19 +107,14 @@ RULES = {
 }
 
 
-def evaluate(detections, required):
+def check_person(person, detections, required):
     """
+    Check the PPE of one worker.
+    person: (x1, y1, x2, y2) box of the worker.
     detections: {class_name: [(box, conf), ...]}
-    Returns a decision dict with a per-item breakdown.
+    Returns (items, reasons): items maps each required item to {'status', 'conf'}
+    with status OK, MISPLACED or MISSING.
     """
-    people = detections.get('human', [])
-    if not people:
-        return {'granted': False, 'person': None, 'items': {},
-                'reasons': ['no worker detected - step into the frame']}
-
-    # one worker at a time at the gate -> the largest (closest) person is the subject
-    person, person_conf = max(people, key=lambda p: (p[0][2] - p[0][0]) * (p[0][3] - p[0][1]))
-
     items, reasons = {}, []
     for item in required:
         check, misplaced_msg = RULES[item]
@@ -133,7 +128,23 @@ def evaluate(detections, required):
         else:
             items[item] = {'status': 'MISSING', 'conf': None}
             reasons.append(f'{item} missing')
+    return items, reasons
 
+
+def evaluate(detections, required):
+    """
+    Single-snapshot decision for the gate (one worker at a time).
+    detections: {class_name: [(box, conf), ...]}
+    Returns a decision dict with a per-item breakdown.
+    """
+    people = detections.get('human', [])
+    if not people:
+        return {'granted': False, 'person': None, 'items': {},
+                'reasons': ['no worker detected - step into the frame']}
+
+    # one worker at a time at the gate -> the largest (closest) person is the subject
+    person, person_conf = max(people, key=lambda p: (p[0][2] - p[0][0]) * (p[0][3] - p[0][1]))
+    items, reasons = check_person(person, detections, required)
     return {'granted': not reasons, 'person': (person, person_conf), 'items': items,
             'reasons': reasons}
 

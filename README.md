@@ -1,8 +1,10 @@
 # GearScan: Automated PPE Compliance Detection Using Computer Vision
 
-GearScan checks a worker's personal protective equipment at an access gate. When the
-gate is triggered, it captures **one snapshot** and runs a fine-tuned **YOLOv8n** detector on
-it. It then applies **spatial compliance rules** (is the helmet on the head, and is the
+GearScan checks a worker's personal protective equipment at an access gate. In the
+**automatic camera mode** ([gate_monitor.py](gate_monitor.py)) the camera runs continuously,
+tracks every worker and scans each one over several frames, with no manual trigger. The
+single-snapshot mode ([gearscan.py](gearscan.py), web upload) runs a fine-tuned **YOLOv8n**
+detector on one image. It then applies **spatial compliance rules** (is the helmet on the head, and is the
 vest on the torso?) and sends a simulated turnstile signal: **ACCESS GRANTED** or
 **ACCESS DENIED**, with a breakdown of each missing or misplaced item.
 
@@ -68,15 +70,66 @@ python verify_dataset.py       # leakage + label check
 venv/bin/streamlit run app.py        # opens http://localhost:8501
 ```
 
-The user uploads a worker photo, or takes a camera snapshot. The page then shows:
+Start it from Terminal or VS Code. On macOS, that app needs camera access
+(System Settings → Privacy & Security → Camera).
 
-- the gate decision: **ACCESS GRANTED** (turnstile unlocked) or **ACCESS DENIED** (gate stays locked)
-- the annotated image, with the worker box and every detected item
-- a PPE checklist: each required item is *worn correctly*, *misplaced* or *missing*
-- the reasons for a denial, the processing time and a table of all detections
-- an access log of every check in the session, which can be downloaded as CSV
+| Tab | What it does |
+|---|---|
+| 🎥 **Live camera** | switch on **Start camera**: live video with every worker tracked and scanned automatically, a big status card (waiting / scanning / granted / denied), today's counters and the latest decisions with snapshots |
+| 📊 **Gate dashboard** | reads `runs/gate_monitor/gate_log.csv`: workers checked, compliance rate, most frequent violation, snapshots and the full log |
+| 📤 **Upload image** / 📷 **Camera snapshot** | one photo, one decision, with the PPE checklist and annotated image |
+| 📋 **Access log** | the photo checks of this session, downloadable as CSV |
 
-The sidebar sets which PPE items are required and the confidence threshold.
+The sidebar sets which PPE items are required and the confidence threshold. The Live
+camera tab sets the camera (`0` = webcam, a phone/CCTV stream URL, or a video file), how
+close the worker must be, and how many frames are scanned.
+
+The live camera reads the camera of the computer that runs Streamlit, so it works when the
+app runs locally on the gate computer. The Streamlit Cloud deployment has no camera; there,
+use the upload and snapshot tabs.
+
+## Automatic camera gate monitor
+
+```bash
+venv/bin/pip install "lap>=0.5.12"                 # tracker dependency (once)
+python gate_monitor.py                             # laptop webcam
+python gate_monitor.py --source http://PHONE_IP:8080/video   # phone as IP camera
+python gate_monitor.py --source rtsp://user:pass@CAMERA_IP:554/stream   # CCTV camera
+python gate_monitor.py --source clip.mp4 --no-show --save-video out.mp4
+```
+
+No security guard has to take or upload photos. For every frame:
+
+```
+camera stream
+   -> YOLOv8n detection + ByteTrack tracking   (each worker keeps one ID)
+   -> gate zone: scan only workers inside --zone and taller than --min-height of the frame
+   -> spatial PPE rules for that worker on every frame (same rules as above)
+   -> after --scan-frames frames (default 15): majority vote per item (--vote 0.6)
+   -> one decision per worker: turnstile relay, alert sound if denied,
+      snapshot + row in runs/gate_monitor/gate_log.csv
+```
+
+The vote makes the decision stable: a helmet missed in a few frames does not deny a
+compliant worker. Each worker is decided once, and is scanned again only after leaving the
+frame (or after pressing `r`). In the live window, grey = waiting, amber = scanning (with a
+progress bar), green = granted, red = denied with the reason. Press `q` to quit.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--require` | `helmet,vest` | PPE that must be worn |
+| `--zone` | `0,0,1,1` | gate area as frame fractions `x1,y1,x2,y2` |
+| `--min-height` | `0.35` | worker must fill this share of the frame height (close and fully visible) |
+| `--scan-frames` | `15` | frames collected per worker before deciding |
+| `--vote` | `0.6` | share of frames in which an item must be worn |
+
+The **🎥 Live gate monitor** tab in the web interface reads `gate_log.csv`: workers checked
+today, compliance rate, most frequent violation, the latest snapshots and the full log.
+Run the camera monitor and the web interface on the same computer.
+
+Camera placement matters because the model was trained on photos, not on gate footage.
+Mount the camera facing the worker at about chest height, with the whole body in view and
+good lighting.
 
 ## Command-line usage
 
@@ -118,6 +171,7 @@ inflated by train/validation duplicates (see *Leakage fix* above).
 | File | Purpose |
 |---|---|
 | `app.py` | Streamlit web interface (upload or camera, then decision) |
+| `gate_monitor.py` | automatic camera gate: tracking, multi-frame vote, log + snapshots |
 | `gearscan.py` | gate pipeline: detection, spatial rules, relay, annotated output and log |
 | `train.py` | fine-tunes COCO-pretrained YOLOv8n |
 | `evaluate.py` | test metrics, decision accuracy against ground truth, CPU/MPS latency |

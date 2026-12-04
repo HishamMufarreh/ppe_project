@@ -17,6 +17,7 @@ dataset_v2/
 runs/detect/predict/
 runs/detect/single_tests/
 runs/gearscan/
+runs/gate_monitor/
 runs/detect/*/weights/last.pt
 train_v2.log
 
