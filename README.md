@@ -92,7 +92,7 @@ use the **Upload video** tab instead: it runs the same tracking and multi-frame 
 ## Automatic camera gate monitor
 
 ```bash
-venv/bin/pip install "lap>=0.5.12"                 # tracker dependency (once)
+venv/bin/pip install -r requirements.txt           # includes lap, the tracker dependency
 python gate_monitor.py                             # laptop webcam
 python gate_monitor.py --source http://PHONE_IP:8080/video   # phone as IP camera
 python gate_monitor.py --source rtsp://user:pass@CAMERA_IP:554/stream   # CCTV camera

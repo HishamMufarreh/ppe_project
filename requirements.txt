@@ -11,3 +11,5 @@ PyYAML>=6.0
 streamlit>=1.50
 pandas>=2.3,<3
 Pillow>=11.3
+# ByteTrack tracker (gate_monitor.py / live camera / video upload); has wheels for 3.9 to 3.14
+lap>=0.5.14
