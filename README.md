@@ -76,6 +76,7 @@ Start it from Terminal or VS Code. On macOS, that app needs camera access
 | Tab | What it does |
 |---|---|
 | 🎥 **Live camera** | switch on **Start camera**: live video with every worker tracked and scanned automatically, a big status card (waiting / scanning / granted / denied), today's counters and the latest decisions with snapshots |
+| 🎞️ **Upload video** | upload a phone or CCTV clip (MP4/MOV, up to 200 MB, first minute analysed). It plays in the page like a live gate camera with the same tracking and scanning, then shows a summary: every person's decision, snapshot and per-item vote, downloadable as CSV. Works on Streamlit Cloud too, so anyone with the link can try the full pipeline. Uploaded clips are processed in a temporary folder and deleted afterwards |
 | 📊 **Gate dashboard** | reads `runs/gate_monitor/gate_log.csv`: workers checked, compliance rate, most frequent violation, snapshots and the full log |
 | 📤 **Upload image** / 📷 **Camera snapshot** | one photo, one decision, with the PPE checklist and annotated image |
 | 📋 **Access log** | the photo checks of this session, downloadable as CSV |
@@ -86,7 +87,7 @@ close the worker must be, and how many frames are scanned.
 
 The live camera reads the camera of the computer that runs Streamlit, so it works when the
 app runs locally on the gate computer. The Streamlit Cloud deployment has no camera; there,
-use the upload and snapshot tabs.
+use the **Upload video** tab instead: it runs the same tracking and multi-frame vote on a clip.
 
 ## Automatic camera gate monitor
 

@@ -16,6 +16,8 @@ Run:  venv/bin/streamlit run app.py      (then open http://localhost:8501)
 import hashlib
 import io
 import os
+import shutil
+import tempfile
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -242,8 +244,16 @@ def live_history(ph, monitor):
                             f'{", ".join(e["reasons"]) or "All required PPE worn"}')
 
 
-def run_live_gate(args, video_ph, status_ph, stats_ph, history_ph):
-    """Camera loop inside the page. Stops when the user switches the camera off (rerun)."""
+def run_gate(args, video_ph, status_ph, stats_ph, history_ph, target_fps=None,
+             max_seconds=None, realtime=False):
+    """
+    Gate loop inside the page, for a live camera or a video file.
+    target_fps: process only enough frames for about this rate (skips the rest).
+    max_seconds: stop a video file after this much footage.
+    realtime: for files, wait so the video plays at its own speed, like a live camera.
+    Returns the GateMonitor (its events hold the decisions), or None if the source fails.
+    Stops early when the page reruns (e.g. the user switches the camera off).
+    """
     src = args.source
     cap = cv2.VideoCapture(int(src) if src.isdigit() else src)
     if not cap.isOpened():
@@ -251,23 +261,40 @@ def run_live_gate(args, video_ph, status_ph, stats_ph, history_ph):
             f'Cannot open the camera / video source `{src}`. On macOS, allow camera access for '
             'the app that started Streamlit (Terminal or VS Code) in System Settings → '
             'Privacy & Security → Camera, then restart it. On Streamlit Cloud there is no '
-            'camera: run the app on the gate computer.')
-        return
+            'camera: run the app on the gate computer, or use the Upload video tab.')
+        return None
+
+    is_file = os.path.isfile(src)
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    if not 1 <= src_fps <= 240:
+        src_fps = 30
+    stride = max(1, round(src_fps / target_fps)) if (is_file and target_fps) else 1
+    max_read = int(src_fps * max_seconds) if (is_file and max_seconds) else None
 
     monitor = GateMonitor(args, args.required)
-    is_file = os.path.isfile(src)
-    fps, t_prev, n_events = 0.0, time.perf_counter(), -1
+    fps, t_prev, n_events, n_read = 0.0, time.perf_counter(), -1, 0
+    t_start = time.perf_counter()
     live_stats(stats_ph, monitor)
     live_history(history_ph, monitor)
     try:
         while True:
+            if max_read and n_read >= max_read:
+                break
+            # skipped frames are only grabbed (not decoded) to save time
+            if n_read % stride:
+                if not cap.grab():
+                    break
+                n_read += 1
+                continue
             ok, frame = cap.read()
+            n_read += 1
             if not ok:
                 if is_file:
-                    status_ph.info('The video has ended. Switch the camera off and on to replay it.')
                     break
                 time.sleep(0.1)
                 continue
+            if frame.shape[1] > LIVE_WIDTH:        # phone / CCTV frames: work at 960 px wide
+                frame = cv2.resize(frame, (LIVE_WIDTH, int(frame.shape[0] * LIVE_WIDTH / frame.shape[1])))
 
             detections, visible = monitor.step(frame)
             now = time.perf_counter()
@@ -275,17 +302,65 @@ def run_live_gate(args, video_ph, status_ph, stats_ph, history_ph):
             fps, t_prev = (0.9 * fps + 0.1 * inst) if fps else inst, now
 
             view = monitor.draw(frame, detections, visible, fps)
-            if view.shape[1] > LIVE_WIDTH:
-                view = cv2.resize(view, (LIVE_WIDTH, int(view.shape[0] * LIVE_WIDTH / view.shape[1])))
             video_ph.image(cv2.cvtColor(view, cv2.COLOR_BGR2RGB), width='stretch')
             status_card(status_ph, monitor, visible)
             if len(monitor.events) != n_events:          # a new decision was made
                 n_events = len(monitor.events)
                 live_stats(stats_ph, monitor)
                 live_history(history_ph, monitor)
+            if realtime and is_file:                     # do not play faster than the clip
+                wait = n_read / src_fps - (time.perf_counter() - t_start)
+                if wait > 0:
+                    time.sleep(wait)
     finally:
         monitor.close()
         cap.release()
+    live_stats(stats_ph, monitor)
+    live_history(history_ph, monitor)
+    return monitor
+
+
+def video_result(monitor, name):
+    """Keep what is needed to show the summary after the temporary files are deleted."""
+    events = []
+    for e in monitor.events:
+        img = None
+        if e['snapshot'] and os.path.exists(e['snapshot']):
+            img = cv2.cvtColor(cv2.imread(e['snapshot']), cv2.COLOR_BGR2RGB)
+        events.append({**e, 'image': img})
+    return {'name': name, 'frames': monitor.frame_idx, 'granted': monitor.granted,
+            'denied': monitor.denied, 'events': events}
+
+
+def video_summary(result):
+    total = result['granted'] + result['denied']
+    st.subheader(f'Summary of {result["name"]}')
+    if not total:
+        st.warning('No worker was scanned in this video. The person must walk close enough to '
+                   'fill the frame (see "Min. worker height"), with the whole body in view.')
+        return
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric('Workers checked', total)
+    c2.metric('Granted', result['granted'])
+    c3.metric('Denied', result['denied'])
+    c4.metric('Compliance rate', f'{result["granted"] / total:.0%}')
+    for i, e in enumerate(result['events']):
+        if i % 4 == 0:
+            cols = st.columns(4)
+        with cols[i % 4]:
+            if e['image'] is not None:
+                st.image(e['image'], width='stretch')
+            icon = '✅ GRANTED' if e['granted'] else '❌ DENIED'
+            st.markdown(f'**{icon}** · worker #{e["worker"]}  \n'
+                        f'{", ".join(e["reasons"]) or "All required PPE worn"}')
+    rows = [{'Worker': f'#{e["worker"]}', 'Decision': 'GRANTED' if e['granted'] else 'DENIED',
+             'Issues': ', '.join(e['reasons']) or '—',
+             **{item: f'{info["status"]} ({info["ratio"]:.0%})' for item, info in e['items'].items()}}
+            for e in result['events']]
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width='stretch')
+    st.download_button('⬇️ Download results (CSV)', pd.DataFrame(rows).to_csv(index=False).encode(),
+                       file_name=f'{os.path.splitext(result["name"])[0]}_gearscan.csv',
+                       mime='text/csv')
 
 
 def gate_dashboard():
@@ -380,11 +455,11 @@ if not required:
 
 model = load_model(weights)
 
-tab_live, tab_gate, tab_upload, tab_camera, tab_log = st.tabs(
-    ['🎥 Live camera', '📊 Gate dashboard', '📤 Upload image', '📷 Camera snapshot',
-     '📋 Access log'])
+tab_live, tab_video, tab_gate, tab_upload, tab_camera, tab_log = st.tabs(
+    ['🎥 Live camera', '🎞️ Upload video', '📊 Gate dashboard', '📤 Upload image',
+     '📷 Camera snapshot', '📋 Access log'])
 
-# The live loop runs at the very end of the script, so the other tabs are drawn first.
+# The camera / video loops run at the very end of the script, so every tab is drawn first.
 with tab_live:
     c1, c2, c3, c4 = st.columns([2, 1, 1, 1], vertical_alignment='bottom')
     live_source = c1.text_input(
@@ -421,6 +496,40 @@ with tab_live:
                         '- 🟩 green: access granted\n'
                         '- 🟥 red: access denied, with the reason')
 
+with tab_video:
+    st.caption('Upload a short clip from a phone or a CCTV camera. It plays here like a live '
+               'gate camera: every person is tracked, scanned, and gets one decision.')
+    clip = st.file_uploader('Upload a video (up to 1 minute is analysed)',
+                            type=['mp4', 'mov', 'm4v', 'avi', 'mkv'], key='clip')
+    v1, v2 = st.columns(2)
+    clip_min_h = v1.slider('Min. worker height', 0.15, 0.80, 0.30, 0.05, key='clip_min_h',
+                           help='Share of the frame height a person must fill before the '
+                                'scan starts. Lower it if people in your clip are far away.')
+    clip_frames = v2.slider('Frames per scan', 5, 30, 10, 1, key='clip_frames',
+                            help='Frames collected per person before the majority vote '
+                                 '(about 10 frames are analysed per second of video).')
+    play_clip = st.button('▶️ Play and analyse', type='primary', disabled=clip is None)
+
+    clip_video_col, clip_side_col = st.columns([3, 2], gap='large')
+    with clip_video_col:
+        clip_video_ph = st.empty()
+    with clip_side_col:
+        clip_status_ph = st.empty()
+        clip_stats_ph = st.empty()
+    clip_history_ph = st.empty()
+    clip_summary_ph = st.empty()
+
+    if not play_clip:
+        last = st.session_state.get('clip_result')
+        if clip is not None and last is not None and last['name'] == clip.name:
+            with clip_summary_ph.container():
+                video_summary(last)
+        elif clip is None:
+            clip_video_ph.markdown(
+                '<div class="gate-card gate-idle"><h2>🎞️ No video yet</h2>'
+                '<p>Upload an MP4 or MOV clip (iPhone videos work), then press '
+                '<b>Play and analyse</b>.</p></div>', unsafe_allow_html=True)
+
 with tab_gate:
     gate_dashboard()
 
@@ -455,10 +564,32 @@ with tab_log:
         st.info('No checks yet. Every decision made in this session appears here.')
 
 
-if live_on:
-    run_live_gate(
-        SimpleNamespace(source=live_source.strip(), weights=weights, device=live_device(),
-                        conf=conf, required=required, scan_frames=live_frames, vote=0.6,
-                        zone=(0.0, 0.0, 1.0, 1.0), min_height=live_min_h, forget=45,
-                        tracker='bytetrack.yaml', out=GATE_DIR, mute=not live_sound),
-        video_ph, status_ph, stats_ph, history_ph)
+def gate_args(source, min_height, scan_frames, out, mute):
+    return SimpleNamespace(source=source, weights=weights, device=live_device(), conf=conf,
+                           required=required, scan_frames=scan_frames, vote=0.6,
+                           zone=(0.0, 0.0, 1.0, 1.0), min_height=min_height, forget=45,
+                           tracker='bytetrack.yaml', out=out, mute=mute)
+
+
+if play_clip and clip is not None:
+    # the clip and its snapshots live in a private temp folder that is deleted afterwards,
+    # so visitors' videos are never kept on the server or mixed into the gate log
+    work = tempfile.mkdtemp(prefix='gearscan_clip_')
+    try:
+        path = os.path.join(work, 'clip' + (os.path.splitext(clip.name)[1].lower() or '.mp4'))
+        with open(path, 'wb') as f:
+            f.write(clip.getvalue())
+        mon = run_gate(gate_args(path, clip_min_h, clip_frames, os.path.join(work, 'out'), True),
+                       clip_video_ph, clip_status_ph, clip_stats_ph, clip_history_ph,
+                       target_fps=10, max_seconds=60, realtime=True)
+        if mon is not None:
+            st.session_state['clip_result'] = video_result(mon, clip.name)
+            clip_status_ph.success('Video analysed. The summary is below.')
+            clip_history_ph.empty()
+            with clip_summary_ph.container():
+                video_summary(st.session_state['clip_result'])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+elif live_on:
+    run_gate(gate_args(live_source.strip(), live_min_h, live_frames, GATE_DIR, not live_sound),
+             video_ph, status_ph, stats_ph, history_ph)

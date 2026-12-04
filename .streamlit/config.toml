@@ -2,7 +2,7 @@
 gatherUsageStats = false
 
 [server]
-maxUploadSize = 25   # MB
+maxUploadSize = 200  # MB (videos; a 1-minute 1080p phone clip is about 60-130 MB)
 
 [theme]
 primaryColor = "#1e8e3e"
