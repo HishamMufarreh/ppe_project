@@ -107,6 +107,42 @@ RULES = {
 }
 
 
+def near_person(box, person):
+    """True if the centre of `box` is on the worker or right next to them (e.g. in a hand)."""
+    cx, cy = centre(box)
+    x1, y1, x2, y2 = person
+    m = 0.15 * (y2 - y1)
+    return x1 - m <= cx <= x2 + m and y1 - m <= cy <= y2 + m
+
+
+# where each item sits on a standing worker, as a share of the box height from the top
+ITEM_HEIGHT = {'helmet': 0.07, 'vest': 0.35, 'gloves': 0.50, 'boots': 0.95}
+
+
+def match_gear(people, detections):
+    """
+    Give every detected item to one worker at most, so that two workers standing side by
+    side do not share a helmet or a vest.
+    people: list of worker boxes. Returns one {item: [(box, conf), ...]} per worker.
+    """
+    own = [{} for _ in people]
+    for item, (check, _) in RULES.items():
+        for box, conf in detections.get(item, []):
+            fits = [i for i, p in enumerate(people) if check(box, p)] or \
+                   [i for i, p in enumerate(people) if near_person(box, p)]
+            if not fits:
+                continue
+            bx, by = centre(box)
+
+            def distance(i):
+                x1, y1, x2, y2 = people[i]
+                h = max(y2 - y1, 1.0)
+                return ((bx - (x1 + x2) / 2) ** 2 + (by - y1 - ITEM_HEIGHT[item] * h) ** 2) / h ** 2
+
+            own[min(fits, key=distance)].setdefault(item, []).append((box, conf))
+    return own
+
+
 def check_person(person, detections, required):
     """
     Check the PPE of one worker.
@@ -122,8 +158,11 @@ def check_person(person, detections, required):
         worn = [(b, c) for b, c in found if check(b, person)]
         if worn:
             items[item] = {'status': 'OK', 'conf': max(c for _, c in worn)}
-        elif found:
-            items[item] = {'status': 'MISPLACED', 'conf': max(c for _, c in found)}
+        elif any(near_person(b, person) for b, _ in found):
+            # only an item on or next to this worker counts as misplaced, not one that
+            # another worker in the picture is wearing
+            items[item] = {'status': 'MISPLACED',
+                           'conf': max(c for b, c in found if near_person(b, person))}
             reasons.append(misplaced_msg)
         else:
             items[item] = {'status': 'MISSING', 'conf': None}

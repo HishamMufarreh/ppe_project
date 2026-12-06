@@ -64,7 +64,58 @@ python resplit_dataset.py      # -> dataset_v2/ + data_v2.yaml
 python verify_dataset.py       # leakage + label check
 ```
 
-## Web interface
+## Website: gates and surveillance cameras
+
+```bash
+venv/bin/python server.py            # then open http://localhost:8600
+```
+
+Connects several cameras at once and keeps checking when the page is closed. Stop it with
+Ctrl+C. Start it from Terminal or VS Code, because that app needs camera access on macOS.
+
+| Camera type | What it does |
+|---|---|
+| **Gate** | scans each worker who comes close over several frames and makes one decision: access granted or denied |
+| **Work zone** | watches all the time and raises an alert, with a photo, when a required item is clearly missing |
+
+A camera can be one of this computer (webcam, iPhone), a network camera (RTSP or HTTP address)
+or a video file that plays like a live camera. The records of a video are saved on its first
+pass only, and again after the log is deleted. Every camera has its own list of required items.
+
+| Screen | What it shows |
+|---|---|
+| Cameras | all cameras live, with the latest alerts; click one to open it. A gate has a full-page display for a screen that faces the worker |
+| Alerts | work zone violations, open until somebody marks them as handled |
+| Records | gate decisions and alerts by day and camera, with CSV export |
+| Settings | confidence, repeated alerts, photos, and deleting all photos and the log |
+
+**How a work zone is judged.** Every item of every worker is *worn*, *missing* or *unclear*. It is
+judged over the last 3 seconds. A worker who is too small in the picture (under 150 pixels high
+for a helmet or vest), cut off by its edge, or hidden behind somebody is unclear and never a
+violation. Repeated violations in the same spot count as one alert.
+
+**Two detection steps.** Workers are small in a surveillance picture, and our model was trained on
+photos that one worker fills. So the pretrained YOLOv8n finds the people first, and our model then
+looks for PPE in a crop around each person. Share of objects found on the 219 test images, shrunk
+into a 16:9 frame (simulated distance, not real surveillance footage; confidence 0.4, IoU 0.5):
+
+| Worker height in the picture | People | Helmet | Vest | Boots |
+|---|---|---|---|---|
+| 20-30%, one pass at 640 px | 32% | 19% | 36% | 0% |
+| 20-30%, two steps | 83% | 78% | 78% | 58% |
+| 45-70%, one pass at 640 px | 68% | 67% | 72% | 47% |
+| 45-70%, two steps | 89% | 91% | 85% | 67% |
+
+**Known limits.** Caps and cloth hats are sometimes taken for hard hats, and an open orange vest is
+often not recognised. Both need training images of these cases.
+
+**Privacy.** Photos are saved for violations only, cropped to the worker, and deleted after 7 days.
+Faces are visible in them. *Hide faces* in Settings pixelates them; the face position is estimated
+from the worker's box, so a bent-over worker may not be fully covered. Everything stays in
+`runs/site/`, which is not part of the repository. The page opens on this computer only, since it
+has no login.
+
+## Streamlit interface
 
 ```bash
 venv/bin/streamlit run app.py        # opens http://localhost:8501
@@ -171,6 +222,11 @@ inflated by train/validation duplicates (see *Leakage fix* above).
 
 | File | Purpose |
 |---|---|
+| `server.py` | website: pages, live pictures, alerts and log for all cameras |
+| `cameras.py` | camera engine: reading, two-step detection, tracking, gate and work zone rules |
+| `store.py` | cameras, log, photos and settings on disk (SQLite) |
+| `web/` | the pages of the website |
+| `assets/logo/` | GearScan logo, as SVG and PNG |
 | `app.py` | Streamlit web interface (upload or camera, then decision) |
 | `gate_monitor.py` | automatic camera gate: tracking, multi-frame vote, log + snapshots |
 | `gearscan.py` | gate pipeline: detection, spatial rules, relay, annotated output and log |

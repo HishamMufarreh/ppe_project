@@ -26,3 +26,6 @@ report_corrections.md
 
 # Pretrained weights (Ultralytics downloads yolov8n.pt automatically)
 yolov8n.pt
+
+# GearScan website: cameras, log, worker photos and uploaded videos (private)
+runs/site/

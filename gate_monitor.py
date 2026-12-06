@@ -113,13 +113,15 @@ class GateMonitor:
         self.snap_dir = os.path.join(args.out, 'snapshots')
         os.makedirs(self.snap_dir, exist_ok=True)
         self.log_path = os.path.join(args.out, 'gate_log.csv')
-        new_log = not os.path.exists(self.log_path)
+        # an empty file (monitor stopped before its first row) still needs the header
+        new_log = not os.path.exists(self.log_path) or os.path.getsize(self.log_path) == 0
         self.log = open(self.log_path, 'a', newline='')
         self.writer = csv.writer(self.log)
         if new_log:
             self.writer.writerow(['timestamp', 'worker_id', 'decision', 'reasons',
                                   *[f'{item}_ok_ratio' for item in RULES],
                                   'frames_scanned', 'snapshot'])
+            self.log.flush()       # the web page may read the log before the first decision
         self.session = datetime.now().strftime('%Y%m%d_%H%M%S')
 
     # ---------------------------------------------------------------- helpers
@@ -203,7 +205,7 @@ class GateMonitor:
         self.events.append({'time': datetime.now(), 'worker': worker.id, 'granted': d['granted'],
                             'reasons': d['reasons'], 'items': d['items'],
                             'snapshot': os.path.join(self.args.out, snapshot) if snapshot else ''})
-        ratios =[f'{d["items"][i]["ratio"]:.2f}' if i in d['items'] else '' for i in RULES]
+        ratios = [f'{d["items"][i]["ratio"]:.2f}' if i in d['items'] else '' for i in RULES]
         self.writer.writerow([datetime.now().isoformat(timespec='seconds'),
                               f'{self.session}-{worker.id}', status, '; '.join(d['reasons']),
                               *ratios, d['frames'], snapshot])

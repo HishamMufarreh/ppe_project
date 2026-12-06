@@ -368,7 +368,7 @@ def gate_dashboard():
     st.caption('The camera at the gate runs `gate_monitor.py`. It tracks every worker, '
                'scans them for about a second and writes one decision per worker. '
                'This page reads that log.')
-    if not os.path.exists(GATE_LOG):
+    if not os.path.exists(GATE_LOG) or os.path.getsize(GATE_LOG) == 0:
         st.info('No gate events yet. Start the camera monitor on the gate computer:')
         st.code('venv/bin/python gate_monitor.py --source 0', language='bash')
         return
