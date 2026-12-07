@@ -371,7 +371,9 @@ class Camera:
         found = detector.people(frame)
         self.heads = found.xyxy.tolist()       # everybody, also before they are tracked
         for t in self.tracker.update(found, frame):
-            x1, y1, x2, y2 = t[:4]
+            # the detected box, not the tracker's own: that one is smoothed and trails behind
+            # somebody who walks fast, so a hard hat that is worn seems to be beside the worker
+            x1, y1, x2, y2 = self.heads[int(t[7])]
             box = (max(0.0, float(x1)), max(0.0, float(y1)), min(w, float(x2)), min(h, float(y2)))
             if area(box) > 0:
                 people.append((int(t[4]), box, float(t[5])))
